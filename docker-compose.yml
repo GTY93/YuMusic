@@ -1,0 +1,43 @@
+# YuMusic 3.0.0-alpha.2 — Docker Compose 部署
+# 使用前：cp .env.example .env 并按需修改；数据目录建议 chown -R 1000:1000 data cache backups
+services:
+  yumusic:
+    # 本地构建镜像名；如只拉取 GHCR 镜像，可改为 ghcr.io/<你的 GitHub 用户名>/yumusic:3.0.0-alpha.2 并删除 build 段
+    image: yumusic:3.0.0-alpha.2
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: yumusic
+    restart: unless-stopped
+    ports:
+      # 宿主机端口:容器端口。容器内始终监听 8096，便于 Nginx 反向代理。
+      - "${YM_PORT:-8096}:8096"
+    environment:
+      YM_PORT: "8096"
+      YM_DATA_DIR: /data
+      YM_CACHE_DIR: /cache
+      YM_BACKUP_DIR: /backups
+      YM_ADMIN_USER: ${YM_ADMIN_USER:-admin}
+      YM_ADMIN_PASSWORD: ${YM_ADMIN_PASSWORD:-}
+      YM_SECRET_KEY: ${YM_SECRET_KEY:-}
+      YM_TRANSCODE_BITRATE: ${YM_TRANSCODE_BITRATE:-192k}
+      YM_MAX_TRANSCODES: ${YM_MAX_TRANSCODES:-1}
+      YM_CACHE_LIMIT_MB: ${YM_CACHE_LIMIT_MB:-4096}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      # 数据库、封面、加密密钥（secret.key）——必须持久化，重建容器后数据不丢失
+      - ./data:/data
+      # 按需转码缓存，可随时清理
+      - ./cache:/cache
+      # 数据库备份快照
+      - ./backups:/backups
+      # 本地音乐目录：只读挂载，容器不会修改原始文件
+      - ./music:/music:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8096/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # 容器以 uid/gid 1000（yumusic）运行；如宿主机目录权限不同，请先执行：
+    #   sudo chown -R 1000:1000 data cache backups

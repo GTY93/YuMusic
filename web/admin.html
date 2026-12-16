@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理后台 · 宇见音乐</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="assets/icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/admin.css">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('yumusic.v3.admin.theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) { }
+  })();
+</script>
+</head>
+<body class="adm">
+<div class="adm-shell">
+  <aside class="adm-side">
+    <a class="adm-brand" href="index.html">
+      <img src="assets/icons/yumusic-mark.svg" alt="">
+      <span><b>宇见音乐</b><em>管理后台</em></span>
+    </a>
+    <nav class="adm-nav" aria-label="后台导航">
+      <a class="adm-link" href="#/overview" data-nav="overview">概览</a>
+      <a class="adm-link" href="#/sources" data-nav="sources">曲源</a>
+      <a class="adm-link" href="#/tracks" data-nav="tracks">音乐</a>
+      <a class="adm-link" href="#/users" data-nav="users">用户</a>
+      <a class="adm-link" href="#/diagnostics" data-nav="diagnostics">播放诊断</a>
+      <a class="adm-link" href="#/storage" data-nav="storage">存储</a>
+      <a class="adm-link" href="#/backup" data-nav="backup">备份</a>
+      <a class="adm-link" href="#/settings" data-nav="settings">设置</a>
+      <a class="adm-link" href="#/logs" data-nav="logs">日志</a>
+    </nav>
+    <a class="adm-back" href="index.html">← 返回听歌</a>
+  </aside>
+  <div class="adm-main">
+    <header class="adm-top">
+      <div>
+        <h1 id="adm-title">概览</h1>
+        <p id="adm-sub" class="adm-sub">宇见音乐 · 3.0.0-alpha.2 · 仅站主可见</p>
+      </div>
+      <div class="adm-top-right">
+        <button class="icon-btn" type="button" data-act="theme" aria-label="切换明暗">☾</button>
+        <span class="adm-user"><img src="assets/icons/yumusic.svg" alt=""><span id="adm-user-name">站主</span></span>
+      </div>
+    </header>
+    <main id="adm-view" class="adm-view" tabindex="-1"></main>
+  </div>
+</div>
+<aside id="adm-drawer" class="adm-drawer" hidden aria-label="详情"></aside>
+<div id="layer" class="layer" hidden></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="assets/js/art.js"></script>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/ui.js"></script>
+<script src="assets/js/admin.js"></script>
+</body>
+</html>

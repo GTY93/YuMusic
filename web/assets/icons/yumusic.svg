@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1254 1254" role="img" aria-label="宇见音乐">
+  <title>宇见音乐 · YuMusic</title>
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="44%" r="70%">
+      <stop stop-color="#051a20"/>
+      <stop offset="1" stop-color="#060d16"/>
+    </radialGradient>
+  </defs>
+  <rect width="1254" height="1254" fill="url(#sky)"/>
+  <defs>
+    <linearGradient id="note" x1="322" y1="1068" x2="895" y2="288" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00b5b6"/>
+      <stop offset=".28" stop-color="#0fd1bd"/>
+      <stop offset=".54" stop-color="#24e1c2"/>
+      <stop offset=".82" stop-color="#55f6cc"/>
+      <stop offset="1" stop-color="#62fad0"/>
+    </linearGradient>
+    <linearGradient id="branch" x1="403" y1="186" x2="606" y2="525" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4af5c5"/>
+      <stop offset=".45" stop-color="#33e7c2"/>
+      <stop offset=".8" stop-color="#0bcdb7"/>
+      <stop offset="1" stop-color="#00a9a5"/>
+    </linearGradient>
+    <radialGradient id="shade" cx="0" cy="0" r="1" gradientTransform="matrix(118 -42 25 88 594 602)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#008e90" stop-opacity=".96"/>
+      <stop offset=".4" stop-color="#00a7a1" stop-opacity=".71"/>
+      <stop offset="1" stop-color="#00b1a6" stop-opacity="0"/>
+    </radialGradient>
+    <path id="silhouette" d="M392 201.4H410.6C454 201.4 494.5 219.6 516.7 250.2L663.3 447.8 829 248.8C854 218.7 894 201.4 939.5 201.4H988.6C1022.8 201.4 1048.8 222.8 1050.6 256.6 1051.7 276.5 1044 295 1030 310L822 541C786 581 765.7 622.2 750.2 672.2L684 876.8C667.8 928.4 644 968.4 603.3 1004.2 543 1058.1 460.5 1092 383.5 1089.4 306 1086.7 248.3 1048.5 241.1 989.4 234.1 931.9 280.5 866.7 352 827.4 420.4 789.5 501 786 555.3 817L617 610.8C577.4 608 536.1 587.7 511.7 557.1L319.2 313C308.5 299.5 304 284.7 305 268.5 307.2 230.9 345 201.4 392 201.4Z"/>
+    <clipPath id="inside"><use xlink:href="#silhouette"/></clipPath>
+  </defs>
+  <use xlink:href="#silhouette" fill="url(#note)"/>
+  <g clip-path="url(#inside)">
+    <path fill="url(#shade)" d="M420 439h388v345H420z"/>
+    <path fill="url(#branch)" d="M255 172H598L663.3 447.8 593 554 506 583 257 371Z"/>
+    <path fill="url(#note)" d="M501 547C524 585 561 576 606 516.5L665 445.8 907 155H1090V364L842 511C795 557 717 616 617 610.8 570 610 514 600 495 568Z"/>
+  </g>
+</svg>

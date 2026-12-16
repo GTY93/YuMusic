@@ -1,0 +1,18 @@
+{
+  "name": "宇见 · 音乐",
+  "short_name": "宇见音乐",
+  "description": "私人音乐库：整理、播放和记录。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html#/home",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#101214",
+  "theme_color": "#101214",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/YuMusic-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
+  ]
+}
