@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, develop]
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-test:
+    name: Go vet / test / build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Install FFmpeg (scan, cover and transcode tests)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Check go.mod is tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test -count=1 -timeout 10m ./...
+
+      - name: go build
+        run: go build -trimpath -o /tmp/yumusic ./cmd/yumusic
+
+  frontend-check:
+    name: JavaScript syntax & static assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check JavaScript syntax
+        run: |
+          for f in web/assets/js/*.js; do
+            echo "node --check $f"
+            node --check "$f"
+          done
+
+      - name: Verify referenced local assets exist
+        run: node scripts/check-assets.mjs
+
+  docker-smoke:
+    name: Docker build & smoke test
+    runs-on: ubuntu-latest
+    needs: [go-test, frontend-check]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: yumusic:ci
+
+      - name: Start container and check health
+        run: |
+          mkdir -p data cache backups music
+          docker run -d --name yumusic-ci -p 18096:8096 \
+            -e YM_ADMIN_USER=admin -e YM_ADMIN_PASSWORD=ci-password-123 \
+            -v "$PWD/data:/data" -v "$PWD/cache:/cache" -v "$PWD/backups:/backups" \
+            -v "$PWD/music:/music:ro" yumusic:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18096/api/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18096/api/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:18096/ | grep -q 'id="app"'
+          curl -fsS http://127.0.0.1:18096/admin.html | grep -q 'assets/js/admin.js'
+          curl -fsS http://127.0.0.1:18096/assets/js/admin.js | grep -q 'YM.admin'
+          docker logs yumusic-ci
+          docker rm -f yumusic-ci
+
+      - name: Collect failure logs
+        if: failure()
+        run: docker logs yumusic-ci || true
