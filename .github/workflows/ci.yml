@@ -82,8 +82,9 @@ jobs:
       - name: Start container and check health
         run: |
           mkdir -p data cache backups music
+          # Container runs as uid/gid 1000 (yumusic); host bind mounts must be
+          # writable by that UID, otherwise /data/covers fails with permission denied.
           sudo chown -R 1000:1000 data cache backups music
-          sudo chmod 750 data cache backups music
           docker run -d --name yumusic-ci -p 18096:8096 \
             -e YM_ADMIN_USER=admin -e YM_ADMIN_PASSWORD=ci-password-123 \
             -v "$PWD/data:/data" -v "$PWD/cache:/cache" -v "$PWD/backups:/backups" \
@@ -93,9 +94,15 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:18096/api/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:18096/api/health | grep -q '"version":"3.0.0-alpha.3"'
           curl -fsS http://127.0.0.1:18096/ | grep -q 'id="app"'
           curl -fsS http://127.0.0.1:18096/admin.html | grep -q 'assets/js/admin.js'
           curl -fsS http://127.0.0.1:18096/assets/js/admin.js | grep -q 'YM.admin'
+          # Verify non-root UID/GID 1000 and writable bind mounts (incl. /data/covers).
+          test "$(docker exec yumusic-ci id -u)" = "1000"
+          test "$(docker exec yumusic-ci id -g)" = "1000"
+          docker exec yumusic-ci sh -c 'test -w /data && test -w /data/covers && test -w /cache && test -w /backups'
+          docker inspect --format '{{.State.Health.Status}}' yumusic-ci
           docker logs yumusic-ci
           docker rm -f yumusic-ci
 

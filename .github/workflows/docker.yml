@@ -51,7 +51,7 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME#v}"
           else
-            TAG="3.0.0-alpha.2"
+            TAG="3.0.0-alpha.3"
           fi
           echo "version=${TAG}" >> "$GITHUB_OUTPUT"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/yumusic"
