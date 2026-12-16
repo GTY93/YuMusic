@@ -82,6 +82,8 @@ jobs:
       - name: Start container and check health
         run: |
           mkdir -p data cache backups music
+          sudo chown -R 1000:1000 data cache backups music
+          sudo chmod 750 data cache backups music
           docker run -d --name yumusic-ci -p 18096:8096 \
             -e YM_ADMIN_USER=admin -e YM_ADMIN_PASSWORD=ci-password-123 \
             -v "$PWD/data:/data" -v "$PWD/cache:/cache" -v "$PWD/backups:/backups" \
