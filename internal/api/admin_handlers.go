@@ -1,8 +1,12 @@
 package api
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +38,8 @@ func (s *Server) routeAdmin(c *reqCtx, segs []string) {
 		s.adminScans(c, segs[1:])
 	case "tracks":
 		s.adminTracks(c, segs[1:])
+	case "lyrics":
+		s.adminLyrics(c, segs[1:])
 	case "users":
 		s.adminUsers(c, segs[1:])
 	case "settings":
@@ -412,6 +418,31 @@ func (s *Server) adminTracks(c *reqCtx, segs []string) {
 		c.fail(http.StatusNotFound, "not_found", "曲目不存在")
 		return
 	}
+	if len(segs) == 3 && segs[1] == "lyrics" && segs[2] == "extract" {
+		if c.r.Method != http.MethodPost {
+			c.fail(http.StatusMethodNotAllowed, "method", "请求方法不允许")
+			return
+		}
+		track, err := s.lib.GetTrack(id)
+		if err != nil {
+			c.fail(http.StatusNotFound, "track_not_found", "曲目不存在")
+			return
+		}
+		text, err := s.lib.ExtractTrackEmbeddedLyrics(c.r.Context(), track)
+		if err != nil {
+			c.fail(http.StatusBadRequest, "lyrics_extract_failed", "重新提取内嵌歌词失败："+err.Error())
+			return
+		}
+		updated, _ := s.lib.GetTrack(id)
+		s.logs.Write("info", "library", "重新提取内嵌歌词：曲目 "+idStr(id))
+		c.ok(map[string]any{
+			"ok":             true,
+			"embedded":       text,
+			"embeddedLength": len(text),
+			"lyrics":         s.lib.Lyrics(updated),
+		})
+		return
+	}
 	if len(segs) == 2 {
 		switch segs[1] {
 		case "reprocess":
@@ -444,7 +475,7 @@ func (s *Server) adminTracks(c *reqCtx, segs []string) {
 			c.fail(http.StatusNotFound, "track_not_found", "曲目不存在")
 			return
 		}
-		c.ok(map[string]any{"track": s.trackDTO(track), "metaLocked": track.MetaLocked, "lyrics": s.lib.Lyrics(track)})
+		c.ok(map[string]any{"track": s.trackDTO(track), "metaLocked": track.MetaLocked, "lyrics": s.lib.Lyrics(track), "embeddedLyrics": track.LyricsEmbed})
 	case http.MethodPatch, http.MethodPut:
 		var body struct {
 			Title       string `json:"title"`
@@ -474,6 +505,45 @@ func (s *Server) adminTracks(c *reqCtx, segs []string) {
 	default:
 		c.fail(http.StatusMethodNotAllowed, "method", "请求方法不允许")
 	}
+}
+
+// adminLyrics handles batch embedded-lyric re-extraction:
+// POST /api/admin/lyrics/extract {"trackIds":["1","2"]} or {"sourceId":1}
+// or {} to process the whole library.
+func (s *Server) adminLyrics(c *reqCtx, segs []string) {
+	if len(segs) != 1 || segs[0] != "extract" {
+		c.fail(http.StatusNotFound, "not_found", "接口不存在")
+		return
+	}
+	if c.r.Method != http.MethodPost {
+		c.fail(http.StatusMethodNotAllowed, "method", "请求方法不允许")
+		return
+	}
+	var body struct {
+		TrackIDs []string `json:"trackIds"`
+		SourceID int64    `json:"sourceId"`
+	}
+	if c.r.ContentLength != 0 {
+		if err := decodeJSON(c.r, &body); err != nil {
+			c.fail(http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	}
+	ids := make([]int64, 0, len(body.TrackIDs))
+	for _, raw := range body.TrackIDs {
+		if id, ok := parseInt64(raw); ok {
+			ids = append(ids, id)
+		}
+	}
+	ctx, cancel := context.WithTimeout(c.r.Context(), 30*time.Minute)
+	defer cancel()
+	total, updated, failed, err := s.lib.ExtractLyricsForTracks(ctx, ids, body.SourceID)
+	if err != nil {
+		c.fail(http.StatusInternalServerError, "lyrics_extract_failed", "批量提取歌词失败："+err.Error())
+		return
+	}
+	s.logs.Write("info", "library", fmt.Sprintf("批量重新提取内嵌歌词：共 %d 首，成功 %d，失败 %d", total, updated, failed))
+	c.ok(map[string]any{"ok": true, "total": total, "updated": updated, "failed": failed})
 }
 
 func (s *Server) adminUsers(c *reqCtx, segs []string) {
@@ -595,9 +665,22 @@ func (s *Server) adminSettings(c *reqCtx) {
 	case http.MethodPut, http.MethodPost:
 		cur := s.settings.Get()
 		var in settings.Values
-		if err := decodeJSON(c.r, &in); err != nil {
-			c.fail(http.StatusBadRequest, "bad_request", err.Error())
+		raw, err := io.ReadAll(io.LimitReader(c.r.Body, 1<<20))
+		if err != nil {
+			c.fail(http.StatusBadRequest, "bad_request", "请求内容格式不正确")
 			return
+		}
+		if err := json.Unmarshal(raw, &in); err != nil {
+			c.fail(http.StatusBadRequest, "bad_request", "请求内容格式不正确")
+			return
+		}
+		// Older clients may omit prefetchEnabled; keep the current value
+		// instead of silently disabling preloading.
+		var presence map[string]json.RawMessage
+		if json.Unmarshal(raw, &presence) == nil {
+			if _, ok := presence["prefetchEnabled"]; !ok {
+				in.PrefetchEnabled = cur.PrefetchEnabled
+			}
 		}
 		if in.DefaultTheme != "system" && in.DefaultTheme != "dark" && in.DefaultTheme != "light" {
 			in.DefaultTheme = cur.DefaultTheme
@@ -796,6 +879,7 @@ func (s *Server) adminDiagnostics(c *reqCtx) {
 		"failedPlays": failedPlays,
 		"cache":       stats,
 		"version":     version.Version,
+		"playback":    s.playbackDiagnostics(),
 	})
 }
 

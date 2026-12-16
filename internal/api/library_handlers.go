@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"yumusic/internal/library"
 	"yumusic/internal/version"
@@ -79,6 +80,8 @@ func (s *Server) routeTracks(c *reqCtx, segs []string) {
 			s.handleLyrics(c, id)
 		case "audio":
 			s.handleAudioPlan(c, id)
+		case "prewarm":
+			s.handlePrewarm(c, id)
 		case "stream":
 			if c.user.Role == "guest" {
 				// guests may listen
@@ -272,8 +275,11 @@ func (s *Server) handleTranscode(c *reqCtx, id int64) {
 		c.fail(http.StatusGone, "track_unavailable", "曲目暂时不可用")
 		return
 	}
+	started := time.Now()
 	file, err := s.lib.TranscodeFile(c.r.Context(), track)
+	elapsed := time.Since(started).Milliseconds()
 	if err != nil {
+		s.lib.RecordTranscode(track, elapsed, err.Error())
 		msg := err.Error()
 		code := "transcode_failed"
 		status := http.StatusInternalServerError
@@ -286,6 +292,7 @@ func (s *Server) handleTranscode(c *reqCtx, id int64) {
 		return
 	}
 	defer file.Close()
+	s.lib.RecordTranscode(track, elapsed, "")
 	info, err := file.Stat()
 	if err != nil {
 		c.fail(http.StatusInternalServerError, "transcode_failed", "无法读取转换结果")
@@ -440,3 +447,35 @@ func (s *Server) handleSearch(c *reqCtx) {
 var _ = sql.ErrNoRows
 var _ = errors.New
 var _ = os.Stat
+
+// handlePrewarm warms the upstream connection and a small head buffer for the
+// next track. It never downloads a whole file and never starts a transcode.
+func (s *Server) handlePrewarm(c *reqCtx, id int64) {
+	if c.r.Method != http.MethodGet && c.r.Method != http.MethodPost {
+		c.fail(http.StatusMethodNotAllowed, "method", "请求方法不允许")
+		return
+	}
+	track, err := s.lib.GetTrack(id)
+	if err != nil {
+		c.fail(http.StatusNotFound, "track_not_found", "曲目不存在")
+		return
+	}
+	if !track.Available {
+		c.fail(http.StatusGone, "track_unavailable", "曲目暂时不可用")
+		return
+	}
+	quality := c.r.URL.Query().Get("quality")
+	if quality != "auto" && quality != "original" && quality != "compatible" {
+		quality = s.loadPrefs(c.user.ID).Quality
+	}
+	if library.NeedsTranscode(track, quality) && !s.lib.TranscodeCached(track) {
+		c.ok(map[string]any{"skipped": true, "reason": "transcode", "mode": track.SourceType})
+		return
+	}
+	res, err := s.lib.PrewarmTrack(c.r.Context(), track)
+	if err != nil {
+		c.fail(http.StatusBadGateway, "prewarm_failed", "预加载失败")
+		return
+	}
+	c.ok(res)
+}

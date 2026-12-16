@@ -393,7 +393,7 @@ func (s *Service) scanWebDAV(ctx context.Context, src Source, jobID int64, c *sc
 	if err != nil {
 		return errors.New("无法解密 WebDAV 凭据")
 	}
-	client := newDavClient(src.URL, src.Username, pw)
+	client := s.davClientFor(src, pw)
 	type davEntry struct {
 		rel   string
 		full  string

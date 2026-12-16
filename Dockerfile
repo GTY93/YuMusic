@@ -23,8 +23,9 @@ FROM alpine:3.20
 RUN apk add --no-cache ffmpeg ca-certificates tzdata \
     && addgroup -S -g 1000 yumusic \
     && adduser -S -D -H -u 1000 -G yumusic -h /data yumusic \
-    && mkdir -p /data /cache /backups /music \
-    && chown -R yumusic:yumusic /data /cache /backups /music
+    && mkdir -p /data /data/covers /cache /cache/transcode /backups /music \
+    && chown -R yumusic:yumusic /data /cache /backups /music \
+    && chmod 0750 /data /data/covers /cache /cache/transcode /backups /music
 
 COPY --from=build /out/yumusic /usr/local/bin/yumusic
 

@@ -109,7 +109,6 @@ YM.views = (function () {
       t = store.track(al.trackIds[0]);
     }
     const al = album(t.albumId);
-    const hero = art.hero(al);
     const busy = isCur && ['loading', 'connecting', 'reading', 'transcode'].indexOf(p.stage) >= 0;
     let eyebrow, label, act, meta, err = false;
     if (!isCur) {
@@ -124,8 +123,6 @@ YM.views = (function () {
       eyebrow = p.position > 1 ? '上次听到 ' + fmtTime(p.position) : '已暂停'; label = '继续播放'; act = 'banner-toggle'; meta = `${t.artist} · ${al.title}`;
     }
     return `<section class="banner${err ? ' is-error' : ''}">
-      <div class="banner-bg"><img class="bg-wide" src="${hero.wide}" alt=""><img class="bg-sq" src="${hero.square}" alt=""></div>
-      <div class="banner-shade"></div>
       <div class="banner-body">
         <div class="eyebrow">${busy ? '<span class="spin"></span>' : ''}${esc(eyebrow)}</div>
         <h2 class="banner-title">${esc(t.title)}</h2>
@@ -137,6 +134,7 @@ YM.views = (function () {
         </div>
         ${isCur && !err ? progress(p.duration, p.position, 'banner') : ''}
       </div>
+      <div class="banner-cover"><img src="${art.cover(al)}" alt="${esc(al.title)} 专辑封面" draggable="false"></div>
     </section>`;
   }
 

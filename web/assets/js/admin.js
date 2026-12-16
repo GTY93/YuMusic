@@ -772,6 +772,7 @@ YM.admin = (function () {
           </form>
           <div class="adm-tools">
             <button class="btn btn-ghost btn-sm" type="button" data-act="refresh">${icon('refresh')}<span>刷新</span></button>
+            <button class="btn btn-ghost btn-sm" type="button" data-act="extract-lyrics-all">${icon('lyrics')}<span>批量提取歌词</span></button>
             <button class="btn btn-danger-ghost btn-sm" type="button" data-act="cleanup">${icon('trash')}<span>清理失效记录</span></button>
           </div>
         </div>
@@ -833,6 +834,26 @@ YM.admin = (function () {
         toast((err && err.message) || '清理失败', { kind: 'warn' });
       }
     });
+    bindClick(view(), '[data-act="extract-lyrics-all"]', async (el) => {
+      const ok = await confirm({
+        title: '批量重新提取内嵌歌词',
+        text: '将重新读取曲库中所有歌曲的内嵌歌词（MP3 ID3 USLT/SYLT、FLAC/M4A/OGG/OPUS 标签）。手动编辑的歌词与同名 .lrc 仍保持更高优先级，不会被覆盖。',
+        confirmLabel: '开始提取'
+      });
+      if (!ok) return;
+      const oldHtml = el.innerHTML;
+      el.disabled = true;
+      el.innerHTML = '<span class="spin"></span><span>正在提取…</span>';
+      try {
+        const res2 = await api.post('/api/admin/lyrics/extract', {});
+        toast('已处理 ' + (Number(res2.total) || 0) + ' 首，成功 ' + (Number(res2.updated) || 0) + ' 首' + (Number(res2.failed) ? '，失败 ' + res2.failed + ' 首' : ''));
+        render();
+      } catch (err) {
+        el.disabled = false;
+        el.innerHTML = oldHtml;
+        toast((err && err.message) || '批量提取歌词失败', { kind: 'warn' });
+      }
+    });
     bindClick(view(), '[data-act="detail"]', (el) => openTrackDrawer(el.dataset.id));
   }
 
@@ -888,6 +909,7 @@ YM.admin = (function () {
         <textarea id="trk-lyrics" class="ta" placeholder="支持 LRC 时间标签，例如 [00:12.34]歌词内容">${esc(lyr.content || '')}</textarea>
         <div class="adm-tools">
           <button class="btn btn-primary btn-sm" type="button" data-act="save-lyrics">保存歌词</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="extract-lyrics">重新提取内嵌歌词</button>
           <button class="btn btn-ghost btn-sm" type="button" data-act="clear-lyrics">清除手动歌词</button>
         </div>
         <div class="adm-tools" style="margin-top:8px">
@@ -940,6 +962,19 @@ YM.admin = (function () {
         } catch (err) {
           btn.disabled = false;
           toast((err && err.message) || '保存歌词失败', { kind: 'warn' });
+        }
+      });
+      q('[data-act="extract-lyrics"]').addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        try {
+          const res2 = await api.post('/api/admin/tracks/' + encodeURIComponent(id) + '/lyrics/extract');
+          toast(res2.embeddedLength ? '已重新提取内嵌歌词（' + res2.embeddedLength + ' 字符）' : '未找到内嵌歌词');
+          openTrackDrawer(id);
+          if (current === 'tracks') render({ keepDrawer: true });
+        } catch (err) {
+          btn.disabled = false;
+          toast((err && err.message) || '提取内嵌歌词失败', { kind: 'warn' });
         }
       });
       q('[data-act="clear-lyrics"]').addEventListener('click', async () => {
@@ -1143,12 +1178,30 @@ YM.admin = (function () {
 
   /* ================= 播放诊断 ================= */
 
+  function fmtMs(v) {
+    const n = Number(v);
+    if (!n || !isFinite(n)) return '—';
+    if (n >= 1000) return (n / 1000).toFixed(2) + ' s';
+    return Math.round(n) + ' ms';
+  }
+  function fmtPct(v) {
+    const n = Number(v);
+    if (!n || !isFinite(n)) return '0%';
+    return Math.round(n * 100) + '%';
+  }
+  const PREFETCH_LABEL = { idle: '空闲', loading: '预加载中', ready: '已预加载', skipped: '已跳过（需转码）', off: '已关闭', error: '预加载失败', cancelled: '已取消' };
+
   async function renderDiagnostics(r, my) {
     const d = await api.get('/api/admin/diagnostics');
     if (!isCurrent(my)) return;
     const events = d.events || [];
     const top = d.topTracks || [];
     const c = d.cache || {};
+    const pb = d.playback || {};
+    const up = pb.upstream || {};
+    const cl = pb.client || {};
+    const upRecent = up.recent || [];
+    const reports = cl.reports || [];
 
     const eventRows = events.map((e) => `<tr>
         <td class="adm-mono">${esc(fmtDateTime(e.at))}</td>
@@ -1161,16 +1214,85 @@ YM.admin = (function () {
         <td><div class="strong">${esc(t.title)}</div><div class="muted">${esc(t.artist || '未知歌手')}</div></td>
         <td class="num">${Number(t.plays) || 0}</td>
       </tr>`).join('');
+    const reportRows = reports.map((x) => `<tr>
+        <td class="adm-mono">${esc(fmtDateTime(x.at))}</td>
+        <td><div class="strong">${esc(x.title || ('曲目 ' + (x.trackId || '')))}</div><div class="muted">${esc(x.source || '')} · ${esc((x.ext || '').toUpperCase())}${x.transcode ? ' · 转码' : ''}${x.prefetched ? ' · 预加载命中' : ''}</div></td>
+        <td class="num">${x.failed ? '<span class="badge badge-warn">失败</span>' : esc(fmtMs(x.clickToPlayMs))}</td>
+        <td class="num">${esc(fmtMs(x.metadataMs))}</td>
+        <td class="num">${esc(fmtMs(x.bufferMs))}</td>
+        <td>${esc(PREFETCH_LABEL[x.prefetchState] || x.prefetchState || '—')}</td>
+        <td>${esc(x.failure || '—')}</td>
+      </tr>`).join('');
+    const upRows = upRecent.map((m) => `<tr>
+        <td class="adm-mono">${esc(fmtDateTime(m.at))}</td>
+        <td><span class="badge badge-mute">${esc(m.kind)}</span></td>
+        <td>${esc(m.sourceType || '—')}</td>
+        <td class="num">${m.status || '—'}</td>
+        <td class="num">${esc(fmtMs(m.ttfbMs))}</td>
+        <td class="num">${esc(fmtMs(m.totalMs))}</td>
+        <td class="num">${m.reused ? '复用' : '新建'}${m.headCacheHit ? ' · 头部缓存' : ''}</td>
+        <td>${esc(m.error || '—')}</td>
+      </tr>`).join('');
+    const lastFail = cl.lastFailure
+      ? `${esc(cl.lastFailure.title || ('曲目 ' + cl.lastFailure.trackId))} · ${esc(cl.lastFailure.failure || '未知原因')}（${esc(fmtDateTime(cl.lastFailure.at))}）`
+      : (Number(d.failedPlays) > 0 ? '查看下方异常事件' : '最近没有失败记录');
+    const lastRep = cl.lastReport;
+    const prefetchText = cl.count ? (PREFETCH_LABEL[cl.lastPrefetch] || cl.lastPrefetch || '—') : '—';
 
     view().innerHTML = `
       <div class="adm-cards">
-        ${statCard('累计播放', Number(d.totalPlays) || 0, '来自全部用户的播放记录', '')}
-        ${statCard('异常事件', Number(d.failedPlays) || 0, '流媒体 / 转码 / 扫描告警与错误', Number(d.failedPlays) > 0 ? 'stat-warn' : '')}
-        ${statCard('转码缓存', esc(fmtBytes(c.transcodeBytes)), `${Number(c.transcodeFiles) || 0} 个缓存文件`, '', { href: '#/storage', label: '存储管理' })}
-        ${statCard('版本', esc(d.version || version), '服务端运行版本', '')}
+        ${statCard('平均起播', esc(fmtMs(cl.avgClickMs)), `本地 ${esc(fmtMs(cl.avgLocalMs))} · WebDAV ${esc(fmtMs(cl.avgWebdavMs))}`, '')}
+        ${statCard('连接复用率', esc(fmtPct(up.reuseRate)), `${Number(up.reused) || 0} / ${Number(up.requests) || 0} 次上游请求复用连接`, '')}
+        ${statCard('上游平均 TTFB', esc(fmtMs(up.avgTtfbMs)), `头部缓存 ${Number(up.headCacheItems) || 0} 首 · ${esc(fmtBytes(up.headCacheBytes))}`, '')}
+        ${statCard('下一首预加载', esc(prefetchText), cl.count ? `最近 ${Number(cl.count) || 0} 次切歌 · 成功率 ${esc(fmtPct(cl.successRate))}` : '还没有客户端耗时上报', '')}
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>播放异常事件</h2><button class="btn btn-ghost btn-sm" type="button" data-act="refresh">${icon('refresh')}<span>刷新</span></button></div>
+        <div class="panel-head"><h2>播放耗时概览</h2><button class="btn btn-ghost btn-sm" type="button" data-act="refresh">${icon('refresh')}<span>刷新</span></button></div>
+        <div class="adm-grid">
+          <div>
+            <dl class="kv">
+              <dt>点击到开始播放</dt><dd>${esc(fmtMs(cl.avgClickMs))}${lastRep && !lastRep.failed ? '（最近 ' + esc(fmtMs(lastRep.clickToPlayMs)) + '）' : ''}</dd>
+              <dt>本地 / WebDAV</dt><dd>${esc(fmtMs(cl.avgLocalMs))} / ${esc(fmtMs(cl.avgWebdavMs))}</dd>
+              <dt>元数据就绪</dt><dd>${esc(fmtMs(cl.avgMetadataMs))}</dd>
+              <dt>可播放（canplay）</dt><dd>${esc(fmtMs(cl.avgCanplayMs))}</dd>
+              <dt>音频缓冲耗时</dt><dd>${esc(fmtMs(cl.avgBufferMs))}</dd>
+              <dt>转码初始化</dt><dd>${esc(fmtMs(cl.avgTranscodeMs))}</dd>
+            </dl>
+          </div>
+          <div>
+            <dl class="kv">
+              <dt>WebDAV 连接耗时</dt><dd>${upRecent.length ? esc(fmtMs(Math.max.apply(null, upRecent.map(m => Number(m.connectMs) || 0)))) + '（近期最大）' : '—'}</dd>
+              <dt>上游响应耗时</dt><dd>${esc(fmtMs(up.avgTotalMs))}</dd>
+              <dt>HTTP 首字节 TTFB</dt><dd>${esc(fmtMs(up.avgTtfbMs))}</dd>
+              <dt>连接复用状态</dt><dd>${Number(up.reused) || 0} 次复用 / ${Number(up.requests) || 0} 次请求（${esc(fmtPct(up.reuseRate))}）</dd>
+              <dt>头部缓存命中</dt><dd>${Number(up.headCacheHits) || 0} 次</dd>
+              <dt>活跃音频流</dt><dd>${Number(up.activeStreams) || 0}</dd>
+              <dt>最近切歌失败原因</dt><dd>${lastFail}</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="note">${icon('info')}<span>连接复用率统计的是服务端到 WebDAV 的上游请求；客户端耗时由播放器在每次切歌后异步上报，未开启或尚未播放时显示「—」。</span></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>最近切歌耗时（客户端）</h2></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>时间</th><th>曲目</th><th class="num">起播</th><th class="num">元数据</th><th class="num">缓冲</th><th>预加载</th><th>失败原因</th></tr></thead>
+            <tbody>${reportRows || '<tr><td colspan="7"><div class="empty empty-sm"><p>还没有客户端切歌耗时记录。</p></div></td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>最近上游请求与转码</h2></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>时间</th><th>类型</th><th>曲源</th><th class="num">状态</th><th class="num">TTFB</th><th class="num">总耗时</th><th class="num">连接</th><th>错误</th></tr></thead>
+            <tbody>${upRows || '<tr><td colspan="8"><div class="empty empty-sm"><p>还没有上游请求记录。</p></div></td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>播放异常事件</h2></div>
         <div class="table-wrap">
           <table class="table">
             <thead><tr><th>时间</th><th>级别</th><th>模块</th><th>详情</th></tr></thead>
@@ -1197,7 +1319,6 @@ YM.admin = (function () {
             <dt>缓存上限</dt><dd>${esc(fmtBytes(c.limitBytes))}</dd>
             <dt>磁盘剩余</dt><dd>${esc(fmtBytes(c.freeBytes))}</dd>
           </dl>
-          <div class="note">${icon('info')}<span>播放诊断基于系统日志中的 stream / transcode / scan 事件与曲目播放次数统计。更完整的日志可在「日志」页筛选查看。</span></div>
         </div>
       </div>`;
     bindClick(view(), '[data-act="refresh"]', () => render());
@@ -1386,6 +1507,11 @@ YM.admin = (function () {
           </label>
           <label class="field"><span class="field-label">转码并发数（1–4）</span><input id="set-concurrency" type="number" min="1" max="4" value="${Number(st.transcodeConcurrency) || 1}"></label>
           <label class="field"><span class="field-label">缓存上限（MB）</span><input id="set-cache" type="number" min="0" max="1048576" value="${Number(st.cacheLimitMB) || 0}"></label>
+          <div class="field"><span class="field-label">下一首预加载</span>
+            <div class="checks">
+              <label class="check"><input id="set-prefetch" type="checkbox" ${st.prefetchEnabled !== false ? 'checked' : ''}><span>允许播放器在当前歌曲稳定后预加载下一首（仅预暖连接与少量头部数据）</span></label>
+            </div>
+          </div>
         </div>
 
         <div class="panel-head"><h2>备份</h2></div>
@@ -1429,6 +1555,7 @@ YM.admin = (function () {
         transcodeBitrate: view().querySelector('#set-bitrate').value,
         transcodeConcurrency: Math.max(1, Math.min(4, parseInt(view().querySelector('#set-concurrency').value, 10) || 1)),
         cacheLimitMB: Math.max(0, parseInt(view().querySelector('#set-cache').value, 10) || 0),
+        prefetchEnabled: view().querySelector('#set-prefetch').checked,
         backupIntervalHours: Math.max(0, parseInt(view().querySelector('#set-backup-hours').value, 10) || 0),
         backupKeep: Math.max(1, parseInt(view().querySelector('#set-backup-keep').value, 10) || 10)
       };
@@ -1535,7 +1662,7 @@ YM.admin = (function () {
 
   function updateSub() {
     const el = document.getElementById('adm-sub');
-    if (el) el.textContent = (site.siteName || '宇见音乐') + ' · ' + (version || '3.0.0') + ' · 仅站主可见';
+    if (el) el.textContent = (site.siteName || '宇见音乐') + ' · ' + (version || '3.0.0-alpha.3') + ' · 仅站主可见';
   }
 
   function applyThemeBtn() {

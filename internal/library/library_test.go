@@ -1,6 +1,7 @@
 package library
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -115,5 +116,74 @@ func TestCoverNameDeterministic(t *testing.T) {
 	c := coverName(2, "Album/song.mp3")
 	if a != b || a == c || !strings.HasSuffix(a, ".jpg") {
 		t.Fatalf("coverName not deterministic: %q %q %q", a, b, c)
+	}
+}
+
+func TestParseByteRange(t *testing.T) {
+	cases := []struct {
+		in         string
+		start, end int64
+		ok         bool
+	}{
+		{"bytes=0-", 0, -1, true},
+		{"bytes=0-99", 0, 99, true},
+		{"bytes=100-299", 100, 299, true},
+		{"bytes=-500", 0, 0, false},
+		{"bytes=0-10,20-30", 0, 0, false},
+		{"items=0-1", 0, 0, false},
+		{"bytes=20-10", 0, 0, false},
+	}
+	for _, c := range cases {
+		s, e, ok := parseByteRange(c.in)
+		if ok != c.ok || (ok && (s != c.start || e != c.end)) {
+			t.Errorf("parseByteRange(%q) = %d,%d,%v", c.in, s, e, ok)
+		}
+	}
+}
+
+func TestRedirectSafety(t *testing.T) {
+	mustURL := func(raw string) *url.URL {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	if !sameHostRedirectSafe(mustURL("https://dav.example.com/a"), mustURL("https://dav.example.com/b")) {
+		t.Error("same host redirect should be allowed")
+	}
+	if !sameHostRedirectSafe(mustURL("https://openlist.example.com/dav/a.mp3"), mustURL("https://cdn.other.example.com/file")) {
+		t.Error("cross-host public redirect (OpenList) should be allowed")
+	}
+	if sameHostRedirectSafe(mustURL("https://openlist.example.com/a"), mustURL("http://127.0.0.1:8080/x")) {
+		t.Error("redirect to loopback from public host must be blocked")
+	}
+	if sameHostRedirectSafe(mustURL("https://openlist.example.com/a"), mustURL("file:///etc/passwd")) {
+		t.Error("non-http redirect must be blocked")
+	}
+	if !sameHostRedirectSafe(mustURL("http://127.0.0.1:5244/a"), mustURL("http://127.0.0.1:9000/b")) {
+		t.Error("local-to-local redirect should be allowed")
+	}
+	// Hardened checks: private/link-local/metadata targets, userinfo, downgrade.
+	blocked := [][2]string{
+		{"https://openlist.example.com/a", "https://10.0.0.5/secret"},
+		{"https://openlist.example.com/a", "https://192.168.1.1/x"},
+		{"https://openlist.example.com/a", "http://169.254.169.254/latest/meta-data/"},
+		{"https://openlist.example.com/a", "https://user:pass@cdn.example.com/x"},
+		{"https://openlist.example.com/a", "http://cdn.example.com/x"},
+		{"https://openlist.example.com/a", "https://service.local/x"},
+		{"https://openlist.example.com/a", "https://2130706433/x"},
+		{"https://openlist.example.com/a", "javascript:alert(1)"},
+	}
+	for _, pair := range blocked {
+		if sameHostRedirectSafe(mustURL(pair[0]), mustURL(pair[1])) {
+			t.Errorf("unsafe redirect should be blocked: %s -> %s", pair[0], pair[1])
+		}
+	}
+	if sameHostRedirectSafe(mustURL("https://dav.example.com/a"), mustURL("http://dav.example.com/a")) {
+		t.Error("HTTPS -> HTTP downgrade on same host must be blocked")
+	}
+	if !sameHostRedirectSafe(mustURL("http://192.168.1.10:5244/a"), mustURL("http://192.168.1.20:9000/b")) {
+		t.Error("LAN self-hosted redirect to another LAN host should be allowed")
 	}
 }

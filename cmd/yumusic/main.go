@@ -97,6 +97,9 @@ func run() error {
 	defer stop()
 	go scheduler(ctx, cfg, lib, bm, stSvc, lg)
 
+	// Deliberately no ReadTimeout/WriteTimeout: audio streams and transcodes
+	// may legitimately stay open for a long time. IdleTimeout only applies to
+	// keep-alive connections waiting for the next request.
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Handler(),

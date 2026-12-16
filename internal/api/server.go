@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"yumusic/internal/auth"
@@ -41,6 +42,9 @@ type Server struct {
 	web      fs.FS
 	started  time.Time
 	version  string
+
+	playbackMu      sync.Mutex
+	playbackReports []playbackReport
 }
 
 // New creates an API server.
@@ -246,6 +250,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.requireUser(c, func() { s.handleBootstrap(c) })
 	case "tracks":
 		s.routeTracks(c, segs[1:])
+	case "playback":
+		s.requireUser(c, func() { s.routePlayback(c, segs[1:]) })
 	case "albums":
 		s.routeAlbums(c, segs[1:])
 	case "artists":

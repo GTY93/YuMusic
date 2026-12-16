@@ -9,14 +9,27 @@ YM.views = YM.views || {};
   const album = (id) => store.album(id);
 
   function parseLrc(text) {
-    const lines = [];
-    String(text || '').split('\n').forEach(line => {
+    const raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const timed = [];
+    let hasTime = false;
+    raw.split('\n').forEach(line => {
       const tags = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
       if (!tags.length) return;
+      hasTime = true;
       const content = line.replace(/\[[^\]]+\]/g, '').trim();
-      tags.forEach(t => lines.push({ time: Number(t[1]) * 60 + parseFloat(t[2]), text: content }));
+      tags.forEach(t => timed.push({ time: Number(t[1]) * 60 + parseFloat(t[2]), text: content }));
     });
-    return lines.sort((a, b) => a.time - b.time);
+    if (hasTime) return timed.sort((a, b) => a.time - b.time);
+    // 普通文本歌词（无时间标签）：逐行展示，不参与逐句高亮。
+    const plain = [];
+    raw.split('\n').forEach(line => {
+      let s = line.trim();
+      if (!s) return;
+      if (/^\[[a-zA-Z#]+:[^\]]*\]$/.test(s)) return;
+      s = s.replace(/^\[[a-zA-Z#]+:[^\]]*\]\s*/, '').trim();
+      if (s) plain.push({ time: -1, text: s });
+    });
+    return plain;
   }
 
   function notFound(msg) {
@@ -109,26 +122,25 @@ YM.views = YM.views || {};
     const al = album(t.albumId);
     const lines = parseLrc(D.lyrics[t.id] || '');
     const hasLyr = lines.length > 0;
+    const timed = lines.some(l => l.time >= 0);
     const offset = store.state.offsets[t.id] || 0;
     const liked = store.isLiked(t.id);
     const busy = ['loading', 'connecting', 'reading', 'transcode'].indexOf(p.stage) >= 0;
 
-    const lyrics = hasLyr ? `<div class="np-lyrics">
-      <div class="lyr-head"><span>歌词</span>
-        <div class="lyr-tools"><button type="button" data-act="lyr-offset" data-delta="-0.5" aria-label="歌词提前半秒">−0.5s</button><button type="button" data-act="lyr-offset" data-delta="0.5" aria-label="歌词延后半秒">+0.5s</button></div>
+    const lyrics = hasLyr ? `<div class="np-lyrics" data-timed="${timed ? 1 : 0}">
+      <div class="lyr-head"><span>歌词${timed ? '' : ' · 纯文本'}</span>
+        ${timed ? `<div class="lyr-tools"><button type="button" data-act="lyr-offset" data-delta="-0.5" aria-label="歌词提前半秒">−0.5s</button><button type="button" data-act="lyr-offset" data-delta="0.5" aria-label="歌词延后半秒">+0.5s</button></div>` : ''}
       </div>
       <div class="lyr-scroll" data-lyr-scroll tabindex="0">
-        <div class="lyr-list" data-lyr-list>${lines.map(l => `<button class="lyr-line" type="button" data-act="lyr-seek" data-time="${(l.time + offset).toFixed(2)}">${esc(l.text || '·')}</button>`).join('')}</div>
+        <div class="lyr-list" data-lyr-list>${lines.map(l => `<button class="lyr-line" type="button" data-act="lyr-seek"${l.time >= 0 ? ` data-time="${(l.time + offset).toFixed(2)}"` : ''}>${esc(l.text || '·')}</button>`).join('')}</div>
       </div>
-      <button class="lyr-back" type="button" data-act="lyr-follow" hidden>${icon('arrowLeft')}<span>回到当前行</span></button>
+      ${timed ? `<button class="lyr-back" type="button" data-act="lyr-follow" hidden>${icon('arrowLeft')}<span>回到当前行</span></button>` : ''}
     </div>` : '';
 
     const errBlock = p.stage === 'error' ? `<div class="np-error"><div class="np-error-msg">${esc(p.error.message)}</div><div class="np-error-hint">${esc(p.error.hint || '')}</div>
       <div class="np-error-actions"><button class="btn btn-primary btn-sm" type="button" data-act="np-retry">${icon('refresh')}<span>重试</span></button><button class="btn btn-ghost btn-sm" type="button" data-act="next">下一首</button></div></div>` : '';
 
     return `<div class="np-shell" data-np data-lyrics="${npLyricsOpen && hasLyr ? 1 : 0}">
-      <div class="np-bg" style="background-image:url('${art.cover(al)}')"></div>
-      <div class="np-scrim"></div>
       <header class="np-top">
         <button class="icon-btn" type="button" data-act="np-close" aria-label="收起播放页">${icon('collapse')}</button>
         <div class="np-top-mid"><span class="eyebrow" data-np-state>${busy ? '<span class="spin"></span>' + esc(p.stageText) : p.playing ? '正在播放' : '已暂停'}</span><span class="np-ctx">来自 ${esc(p.ctxLabel || al.title)}</span></div>

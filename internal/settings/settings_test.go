@@ -36,6 +36,9 @@ func TestDefaultsAndSave(t *testing.T) {
 	if def.SiteName == "" || def.DefaultTheme != "system" || def.BackupKeep != 10 {
 		t.Fatalf("unexpected defaults: %+v", def)
 	}
+	if !def.PrefetchEnabled {
+		t.Fatal("prefetch should default to enabled")
+	}
 	v := def
 	v.SiteName = "我的音乐"
 	v.GuestAccess = true
@@ -62,5 +65,16 @@ func TestDefaultsAndSave(t *testing.T) {
 	}
 	if pub["siteName"] != "我的音乐" {
 		t.Errorf("public siteName = %v", pub["siteName"])
+	}
+	if pub["prefetchEnabled"] != true {
+		t.Errorf("public prefetchEnabled = %v", pub["prefetchEnabled"])
+	}
+	v2 := got
+	v2.PrefetchEnabled = false
+	if err := s.Save(v2); err != nil {
+		t.Fatal(err)
+	}
+	if reload().Get().PrefetchEnabled {
+		t.Error("prefetchEnabled=false was not persisted")
 	}
 }

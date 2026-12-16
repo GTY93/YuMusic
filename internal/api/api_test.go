@@ -274,7 +274,7 @@ func TestHealthStaticAndHeaders(t *testing.T) {
 	s := e.session()
 
 	code, out, hdr := s.do(http.MethodGet, "/api/health", nil)
-	if code != http.StatusOK || out["ok"] != true || out["version"] != "3.0.0-alpha.2" {
+	if code != http.StatusOK || out["ok"] != true || out["version"] != "3.0.0-alpha.3" {
 		t.Fatalf("health = %d %v", code, out)
 	}
 	if hdr.Get("X-Content-Type-Options") != "nosniff" || hdr.Get("X-Frame-Options") != "DENY" {
@@ -873,7 +873,7 @@ func TestAdminOperations(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("overview = %d", code)
 	}
-	if int(ov["tracks"].(float64)) != 2 || ov["version"] != "3.0.0-alpha.2" {
+	if int(ov["tracks"].(float64)) != 2 || ov["version"] != "3.0.0-alpha.3" {
 		t.Errorf("overview = %v", ov)
 	}
 	if ov["cache"] == nil || ov["pending"] == nil {

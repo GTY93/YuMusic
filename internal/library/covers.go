@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,8 +23,49 @@ func (s *Service) coverFilePath(name string) string {
 }
 
 // TrackCoverFile resolves (and lazily extracts for WebDAV) the cover file name
-// of a track, falling back to its album cover.
+// of a track, falling back to its album cover. Positive and negative lookups
+// are cached, and concurrent requests for the same track are serialised so
+// FFmpeg is not launched repeatedly.
 func (s *Service) TrackCoverFile(track TrackRow) string {
+	if name, ok := s.cachedCover(track.ID); ok {
+		return name
+	}
+	lockAny, _ := s.coverLocks.LoadOrStore(track.ID, &sync.Mutex{})
+	lock := lockAny.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+	if name, ok := s.cachedCover(track.ID); ok {
+		return name
+	}
+	name := s.resolveTrackCover(track)
+	s.coverMu.Lock()
+	if s.coverCache == nil {
+		s.coverCache = map[int64]coverCacheEntry{}
+	}
+	s.coverCache[track.ID] = coverCacheEntry{name: name, at: time.Now()}
+	s.coverMu.Unlock()
+	return name
+}
+
+func (s *Service) cachedCover(trackID int64) (string, bool) {
+	s.coverMu.Lock()
+	defer s.coverMu.Unlock()
+	c, ok := s.coverCache[trackID]
+	if !ok {
+		return "", false
+	}
+	ttl := 10 * time.Minute
+	if c.name == "" {
+		ttl = 2 * time.Minute
+	}
+	if time.Since(c.at) > ttl {
+		delete(s.coverCache, trackID)
+		return "", false
+	}
+	return c.name, true
+}
+
+func (s *Service) resolveTrackCover(track TrackRow) string {
 	if track.CoverFile != "" {
 		if _, err := os.Stat(s.coverFilePath(track.CoverFile)); err == nil {
 			return track.CoverFile
@@ -38,9 +80,8 @@ func (s *Service) TrackCoverFile(track TrackRow) string {
 		}
 	}
 	// Lazy extraction for remote sources that were scanned without covers.
-	src, err := s.GetSource(track.SourceID)
+	src, pw, err := s.sourceWithPassword(track.SourceID)
 	if err == nil && src.Type == "webdav" && track.CoverFile == "" {
-		pw, _ := s.SourcePassword(src)
 		input := joinURL(src.URL, src.RemotePath, track.Path)
 		name := coverName(track.SourceID, track.Path)
 		out := s.coverFilePath(name)

@@ -359,14 +359,16 @@ YM.app = (function () {
     const p = player.state;
     const lines = Array.from(scroll.querySelectorAll('.lyr-line'));
     if (!lines.length) return;
+    const timed = lines.filter(l => l.dataset.time !== undefined && l.dataset.time !== '' && Number(l.dataset.time) >= 0);
+    if (!timed.length) return;
     let idx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (p.position + 0.12 >= Number(lines[i].dataset.time)) idx = i; else break;
+    for (let i = 0; i < timed.length; i++) {
+      if (p.position + 0.12 >= Number(timed[i].dataset.time)) idx = i; else break;
     }
     if (idx !== activeLyric || forceScroll) {
-      lines.forEach((l, i) => l.classList.toggle('is-active', i === idx));
+      timed.forEach((l, i) => l.classList.toggle('is-active', i === idx));
       activeLyric = idx;
-      if (lyrFollow && idx >= 0) centerLine(scroll, lines[idx]);
+      if (lyrFollow && idx >= 0) centerLine(scroll, timed[idx]);
     }
   }
   function centerLine(scroll, line) {
@@ -788,7 +790,12 @@ YM.app = (function () {
         ui.toast('歌词偏移 ' + (next > 0 ? '+' : '') + next.toFixed(1) + ' 秒');
         break;
       }
-      case 'lyr-seek': { const time = Number(el.dataset.time); player.seek(time); lyrFollow = true; showLyricsBack(false); break; }
+      case 'lyr-seek': {
+        if (el.dataset.time === undefined || el.dataset.time === '') break;
+        const time = Number(el.dataset.time);
+        if (!isFinite(time) || time < 0) break;
+        player.seek(time); lyrFollow = true; showLyricsBack(false); break;
+      }
       case 'lyr-follow': { lyrFollow = true; showLyricsBack(false); activeLyric = -1; syncLyrics(true); break; }
       case 'queue-close': queueOpen = false; renderQueue(); break;
       case 'queue-clear': ui.confirm({ title: '清空队列', text: '只保留正在播放的歌曲，原歌单不会被改动。', confirmLabel: '清空', danger: true }).then(ok => { if (ok) { player.clearQueue(); ui.toast('队列已清空'); } }); break;

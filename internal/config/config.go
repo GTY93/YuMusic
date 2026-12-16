@@ -51,6 +51,9 @@ func Load() (*Config, error) {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return nil, fmt.Errorf("create directory %s: %w", dir, err)
 		}
+		if err := checkDirWritable(dir); err != nil {
+			return nil, fmt.Errorf("directory %s is not writable by the current user (container runs as uid/gid 1000): fix host mount ownership with `chown -R 1000:1000` (%w)", dir, err)
+		}
 	}
 	key, err := loadSecret(c.DataDir)
 	if err != nil {
@@ -74,6 +77,17 @@ func envInt(k string, def int) int {
 		}
 	}
 	return def
+}
+
+func checkDirWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".ym-write-test-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
 }
 
 // loadSecret returns the 32 byte key used to encrypt WebDAV credentials. The

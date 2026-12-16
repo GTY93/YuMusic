@@ -141,6 +141,7 @@ func (s *Service) EnsureTranscode(ctx context.Context, track TrackRow) (string, 
 		pw, _ := s.SourcePassword(src)
 		input = joinURL(src.URL, src.RemotePath, track.Path)
 		headers = basicHeaders(src.Username, pw)
+		input, headers = resolveRemoteInput(ctx, input, headers)
 	}
 	tmp := out + ".part"
 	_ = os.Remove(tmp)
@@ -344,4 +345,39 @@ func copyWithFlush(w http.ResponseWriter, r io.Reader) (int64, error) {
 			return total, err
 		}
 	}
+}
+
+// copyNWithFlush copies at most limit bytes, flushing after each chunk so the
+// browser receives audio data with minimal latency.
+func copyNWithFlush(w http.ResponseWriter, r io.Reader, limit int64) (int64, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	buf := make([]byte, 32*1024)
+	var total int64
+	fl, _ := w.(http.Flusher)
+	for total < limit {
+		want := int64(len(buf))
+		if rem := limit - total; rem < want {
+			want = rem
+		}
+		n, err := r.Read(buf[:want])
+		if n > 0 {
+			m, werr := w.Write(buf[:n])
+			total += int64(m)
+			if werr != nil {
+				return total, werr
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
 }

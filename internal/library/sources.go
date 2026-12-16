@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"yumusic/internal/auth"
@@ -48,11 +50,35 @@ type Service struct {
 	scan  *scanState
 	trans *transcodeState
 	log   *logx.Store
+
+	srcMu         sync.Mutex
+	srcCache      map[int64]cachedSource
+	davMu         sync.Mutex
+	davClients    map[int64]*davClientEntry
+	headMu        sync.Mutex
+	heads         map[int64]*headEntry
+	headOrder     []int64
+	lyricsMu      sync.Mutex
+	lyricsCache   map[int64]lyricsCacheEntry
+	dirMu         sync.Mutex
+	dirCache      map[string]dirCacheEntry
+	coverMu       sync.Mutex
+	coverCache    map[int64]coverCacheEntry
+	coverLocks    sync.Map
+	metricMu      sync.Mutex
+	metrics       []PlaybackMetric
+	activeStreams atomic.Int64
 }
 
 // New returns a library service.
 func New(db *sql.DB, cfg *config.Config, lg *logx.Store) *Service {
-	return &Service{db: db, cfg: cfg, keys: cfg.SecretKey, scan: newScanState(), trans: newTranscodeState(cfg.MaxTranscodes), log: lg}
+	return &Service{
+		db: db, cfg: cfg, keys: cfg.SecretKey, scan: newScanState(),
+		trans: newTranscodeState(cfg.MaxTranscodes), log: lg,
+		srcCache: map[int64]cachedSource{}, davClients: map[int64]*davClientEntry{},
+		heads: map[int64]*headEntry{}, lyricsCache: map[int64]lyricsCacheEntry{},
+		dirCache: map[string]dirCacheEntry{}, coverCache: map[int64]coverCacheEntry{},
+	}
 }
 
 func (s *Service) scanSourceRow(sc interface{ Scan(...any) error }) (Source, error) {
@@ -221,6 +247,7 @@ func (s *Service) CreateSource(src Source) (Source, error) {
 		return src, err
 	}
 	id, _ := res.LastInsertId()
+	s.invalidateSource(id)
 	return s.GetSource(id)
 }
 
@@ -248,6 +275,7 @@ func (s *Service) UpdateSource(src Source) (Source, error) {
 	if err != nil {
 		return src, err
 	}
+	s.invalidateSource(src.ID)
 	return s.GetSource(src.ID)
 }
 
@@ -264,12 +292,16 @@ func (s *Service) DeleteSource(id int64) error {
 	}
 	_, _ = s.db.Exec(`DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM tracks WHERE artist_id IS NOT NULL)`)
 	_, _ = s.db.Exec(`DELETE FROM albums WHERE id NOT IN (SELECT DISTINCT album_id FROM tracks WHERE album_id IS NOT NULL)`)
+	s.invalidateSource(id)
 	return nil
 }
 
 // SetSourceEnabled toggles a source and clears or keeps its status.
 func (s *Service) SetSourceEnabled(id int64, enabled bool) error {
 	_, err := s.db.Exec(`UPDATE sources SET enabled = ?, updated_at = ? WHERE id = ?`, boolInt(enabled), time.Now().UnixMilli(), id)
+	if err == nil {
+		s.invalidateSource(id)
+	}
 	return err
 }
 

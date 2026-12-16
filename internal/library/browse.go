@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/studio-b12/gowebdav"
 )
 
 // BrowseEntry describes one directory entry inside a source.
@@ -80,7 +82,12 @@ func (s *Service) BrowseSource(ctx context.Context, src Source, rel string) (str
 	if !strings.HasPrefix(clean+"/", strings.TrimSuffix(root, "/")+"/") {
 		return "", nil, errors.New("路径超出曲源目录")
 	}
-	client := newDavClient(src.URL, src.Username, pw)
+	var client *gowebdav.Client
+	if src.ID > 0 {
+		client = s.davClientFor(src, pw)
+	} else {
+		client = newDavClient(src.URL, src.Username, pw)
+	}
 	type result struct {
 		entries []os.FileInfo
 		err     error

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -103,11 +105,18 @@ type ffprobeOut struct {
 func Probe(ctx context.Context, input string, headers map[string]string) (ProbeResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Resolve remote redirects ourselves so credentials are never forwarded to
+	// an unauthorised cross-host target (e.g. OpenList signed storage URLs).
+	lyricHeaders := headers
+	probeInput := input
+	if strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://") {
+		probeInput, headers = resolveRemoteInput(ctx, input, headers)
+	}
 	args := []string{"-v", "quiet", "-print_format", "json", "-show_format", "-show_streams"}
 	if len(headers) > 0 {
 		args = append(args, "-headers", headerString(headers))
 	}
-	args = append(args, input)
+	args = append(args, probeInput)
 	cmd := exec.CommandContext(ctx, "ffprobe", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -170,7 +179,16 @@ func Probe(ctx context.Context, input string, headers map[string]string) (ProbeR
 	res.Album = get("album")
 	res.AlbumArtist = get("album_artist", "albumartist")
 	res.Genre = get("genre")
+	// Generic FFprobe tags are only a fallback: extract ID3v2 USLT/SYLT,
+	// Vorbis comments and MP4 ©lyr directly so synchronized lyrics and formats
+	// that FFprobe does not expose are covered.
 	res.Lyrics = get("lyrics", "unsyncedlyrics", "syncedlyrics")
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(input), "."))
+	lctx, lcancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if embedded, lerr := ExtractEmbeddedLyrics(lctx, input, lyricHeaders, ext, 0); lerr == nil && strings.TrimSpace(embedded) != "" {
+		res.Lyrics = embedded
+	}
+	lcancel()
 	if y := get("date", "year", "creation_time"); y != "" {
 		res.Year = leadingInt(y)
 	}
@@ -201,6 +219,9 @@ func Probe(ctx context.Context, input string, headers map[string]string) (ProbeR
 func ExtractCover(ctx context.Context, input, outPath string, headers map[string]string) error {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
+	if strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://") {
+		input, headers = resolveRemoteInput(ctx, input, headers)
+	}
 	args := []string{"-v", "error", "-y"}
 	if len(headers) > 0 {
 		args = append(args, "-headers", headerString(headers))
@@ -213,6 +234,32 @@ func ExtractCover(ctx context.Context, input, outPath string, headers map[string
 		return errors.New("no embedded cover")
 	}
 	return nil
+}
+
+// resolveRemoteInput follows redirects with the safe upstream client and
+// returns the final URL plus headers that are safe to forward: credentials are
+// dropped whenever the final host differs from the configured source host.
+func resolveRemoteInput(ctx context.Context, rawURL string, headers map[string]string) (string, map[string]string) {
+	hdr := http.Header{}
+	for k, v := range headers {
+		hdr.Set(k, v)
+	}
+	hdr.Set("Range", "bytes=0-0")
+	resp, _, err := doUpstream(ctx, http.MethodGet, rawURL, hdr, "", "")
+	if err != nil || resp == nil {
+		return rawURL, headers
+	}
+	finalURL := rawURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	resp.Body.Close()
+	from, err1 := url.Parse(rawURL)
+	to, err2 := url.Parse(finalURL)
+	if err1 == nil && err2 == nil && !strings.EqualFold(from.Host, to.Host) {
+		return finalURL, nil
+	}
+	return finalURL, headers
 }
 
 func headerString(h map[string]string) string {

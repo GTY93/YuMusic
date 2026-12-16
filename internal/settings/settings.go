@@ -21,6 +21,7 @@ type Values struct {
 	DefaultQuality       string `json:"defaultQuality"`
 	BackupIntervalHours  int    `json:"backupIntervalHours"`
 	BackupKeep           int    `json:"backupKeep"`
+	PrefetchEnabled      bool   `json:"prefetchEnabled"`
 }
 
 // Defaults returns the built-in defaults.
@@ -38,6 +39,7 @@ func Defaults() Values {
 		DefaultQuality:       "auto",
 		BackupIntervalHours:  0,
 		BackupKeep:           10,
+		PrefetchEnabled:      true,
 	}
 }
 
@@ -115,6 +117,9 @@ func applyMap(v *Values, m map[string]string) {
 			v.BackupKeep = n
 		}
 	}
+	if x, ok := m["prefetch_enabled"]; ok {
+		v.PrefetchEnabled = x == "true" || x == "1"
+	}
 }
 
 // Reload refreshes the in-memory values from the database (used after a
@@ -184,6 +189,7 @@ func (s *Service) Save(v Values) error {
 		"default_quality":       v.DefaultQuality,
 		"backup_interval_hours": strconv.Itoa(v.BackupIntervalHours),
 		"backup_keep":           strconv.Itoa(v.BackupKeep),
+		"prefetch_enabled":      strconv.FormatBool(v.PrefetchEnabled),
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -212,6 +218,7 @@ func (s *Service) Public() map[string]any {
 		"siteDescription": v.SiteDescription,
 		"defaultTheme":    v.DefaultTheme,
 		"guestAccess":     v.GuestAccess,
+		"prefetchEnabled": v.PrefetchEnabled,
 	}
 }
 

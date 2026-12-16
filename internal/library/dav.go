@@ -8,24 +8,40 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/studio-b12/gowebdav"
 )
 
+var (
+	transportOnce   sync.Once
+	sharedTransport *http.Transport
+)
+
+// newHTTPTransport returns the process-wide transport shared by the streaming
+// proxy and every WebDAV client. Reusing one transport keeps a single
+// connection pool alive across track switches (HTTP keep-alive) instead of
+// opening a fresh pool for every request.
 func newHTTPTransport() *http.Transport {
-	return &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ResponseHeaderTimeout: 25 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		MaxIdleConns:          16,
-		MaxIdleConnsPerHost:   8,
-	}
+	transportOnce.Do(func() {
+		sharedTransport = &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   8 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          64,
+			MaxIdleConnsPerHost:   16,
+			IdleConnTimeout:       120 * time.Second,
+			TLSHandshakeTimeout:   8 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+			ResponseHeaderTimeout: 20 * time.Second,
+			DisableCompression:    true,
+		}
+	})
+	return sharedTransport
 }
 
 func base64Encode(s string) string {

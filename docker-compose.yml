@@ -1,14 +1,16 @@
-# YuMusic 3.0.0-alpha.2 — Docker Compose 部署
+# YuMusic 3.0.0-alpha.3 — Docker Compose 部署
 # 使用前：cp .env.example .env 并按需修改；数据目录建议 chown -R 1000:1000 data cache backups
 services:
   yumusic:
-    # 本地构建镜像名；如只拉取 GHCR 镜像，可改为 ghcr.io/<你的 GitHub 用户名>/yumusic:3.0.0-alpha.2 并删除 build 段
-    image: yumusic:3.0.0-alpha.2
+    # 本地构建镜像名；如只拉取 GHCR 镜像，可改为 ghcr.io/<你的 GitHub 用户名>/yumusic:3.0.0-alpha.3 并删除 build 段
+    image: yumusic:3.0.0-alpha.3
     build:
       context: .
       dockerfile: Dockerfile
     container_name: yumusic
     restart: unless-stopped
+    # 与镜像内 yumusic 用户一致，保持非 root 运行；挂载目录需属主 1000:1000
+    user: "1000:1000"
     ports:
       # 宿主机端口:容器端口。容器内始终监听 8096，便于 Nginx 反向代理。
       - "${YM_PORT:-8096}:8096"
